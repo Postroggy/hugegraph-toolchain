@@ -486,7 +486,7 @@ See licenses/ for text of these licenses.
 	(The 2-Clause BSD License) * ANTLR ST4 4.0.4 (org.antlr:ST4:4.0.4 - http://www.stringtemplate.org)
 	(The 2-Clause BSD License) * ASM Core (org.ow2.asm:asm:5.0.4 - http://asm.objectweb.org/asm/)
 	(The 2-Clause BSD License) * JLine (jline:jline:2.12 - http://nexus.sonatype.org/oss-repository-hosting.html/jline)
-	(The 2-Clause BSD License) * JLine (jline:jline:3.9.0 - http://nexus.sonatype.org/oss-repository-hosting.html/jline)
+	(The 2-Clause BSD License) * JLine (org.jline:jline:3.9.0 - http://nexus.sonatype.org/oss-repository-hosting.html/jline)
 	(The 2-Clause BSD License) * Javolution (javolution:javolution:5.5.1 - http://javolution.org)
 	(The 2-Clause BSD License) * ParaNamer Core (com.thoughtworks.paranamer:paranamer:2.3 - http://paranamer.codehaus.org/paranamer)
 	(The 2-Clause BSD License) * PostgreSQL JDBC Driver (org.postgresql:postgresql:42.4.1 - https://jdbc.postgresql.org)

@@ -26,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -354,6 +355,74 @@ class ArchiveExtractionTest(unittest.TestCase):
             self.assertTrue((home / "current").is_symlink())
             self.assertEqual(b"fixture", (home / "current/payload").read_bytes())
             self.assertEqual(b"fixture", (home / "copy").read_bytes())
+
+
+class HubblePackagedVersionTest(unittest.TestCase):
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        (self.home / "lib").mkdir()
+        self.jar = self.home / "lib" / "hubble-be-1.8.0.jar"
+
+    def write_manifest(self, headers):
+        with zipfile.ZipFile(self.jar, "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\r\n" + headers)
+
+    def check_about(self, version, home):
+        def request(method, url):
+            if url.endswith("/about"):
+                data = {"name": "hugegraph-hubble", "version": version}
+                return {"status": 200, "data": data}
+            return '<div id="root"></div>'
+
+        with mock.patch.object(SMOKE, "request", request):
+            return SMOKE.run_hubble_only_checks("http://127.0.0.1:8088", home)
+
+    def test_matches_folded_main_version_including_suffix(self):
+        self.write_manifest(b"implementation-VERSION: 1.8.0-SNAP\r\n SHOT\r\n\r\n"
+                            b"Name: sample.class\r\nImplementation-Version: 3.0.0\r\n")
+        checks = self.check_about("1.8.0-SNAPSHOT", self.home)
+        self.assertIn({"name": "hubble-packaged-version", "status": "passed",
+                       "detail": "1.8.0-SNAPSHOT"}, checks)
+
+    def test_manifest_can_fold_inside_a_utf8_character(self):
+        self.write_manifest(b"Implementation-Version: 1.8.0-\xce\r\n \xb2\r\n")
+        self.assertEqual("1.8.0-β", SMOKE.packaged_hubble_version(self.home))
+
+    def test_rejects_version_matching_filename_but_not_manifest(self):
+        self.write_manifest(b"Implementation-Version: 1.8.0-SNAPSHOT\n")
+        with self.assertRaisesRegex(RuntimeError, r"/about.*1\.8\.0.*1\.8\.0-SNAPSHOT"):
+            self.check_about("1.8.0", self.home)
+
+    def test_unknown_does_not_mask_missing_or_blank_main_version(self):
+        for headers in (b"", b"Implementation-Version:   \r\n",
+                        b"\r\nName: sample.class\r\nImplementation-Version: unknown\r\n"):
+            with self.subTest(headers=headers):
+                self.write_manifest(headers)
+                with self.assertRaisesRegex(RuntimeError, "Implementation-Version"):
+                    self.check_about("unknown", self.home)
+
+    def test_requires_exactly_one_backend_jar(self):
+        with self.assertRaisesRegex(RuntimeError, "exactly one"):
+            self.check_about("1.8.0", self.home)
+        self.write_manifest(b"Implementation-Version: 1.8.0\n")
+        (self.home / "lib" / "hubble-be-other.jar").touch()
+        with self.assertRaisesRegex(RuntimeError, "exactly one"):
+            self.check_about("1.8.0", self.home)
+
+    def test_rejects_a_backend_jar_without_a_manifest(self):
+        with zipfile.ZipFile(self.jar, "w") as jar:
+            jar.writestr("sample.class", b"")
+        with self.assertRaisesRegex(RuntimeError, "Cannot read .* manifest"):
+            self.check_about("unknown", self.home)
+
+    def test_external_service_does_not_require_a_local_jar(self):
+        checks = self.check_about("3.0.0", None)
+        names = [check["name"] for check in checks]
+        self.assertIn("hubble-readiness", names)
+        self.assertNotIn("hubble-packaged-version", names)
 
 
 class HubbleReadinessTest(unittest.TestCase):

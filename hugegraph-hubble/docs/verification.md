@@ -37,6 +37,13 @@ justifies rerunning it. Keep heavy builds bounded on shared machines.
 For packaged API verification, the [single-graph smoke runner](../hubble-dist/assembly/travis/verify-hubble-issue-694.sh)
 replaces the old Behave script.
 
+When the runner starts Hubble, `hubble-packaged-version` compares `data.version`
+in the `GET /about` response with `Implementation-Version` in the main manifest
+section of the single `lib/hubble-be-*.jar`. The values must match exactly,
+including any suffix. A missing or blank manifest version fails the check.
+With `--skip-start`, the runner checks the external service's response shape
+without reading a local JAR.
+
 Use the repository's pinned Node/pnpm and install Playwright Chromium. From
 `hugegraph-hubble/hubble-fe`, run `pnpm install --frozen-lockfile` once and
 `pnpm exec playwright install chromium` if the browser is not installed:

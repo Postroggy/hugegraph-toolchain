@@ -32,6 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
+from itertools import takewhile
 from pathlib import Path
 
 
@@ -236,13 +238,43 @@ def configure_hubble_endpoint(hubble_home, hubble_url, bind_host, server_url):
     conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_hubble_only_checks(hubble_url):
+def packaged_hubble_version(hubble_home):
+    jars = [path for path in (hubble_home / "lib").glob("hubble-be-*.jar")
+            if path.is_file()]
+    if len(jars) != 1:
+        raise RuntimeError(f"Expected exactly one lib/hubble-be-*.jar, found {len(jars)}")
+
+    try:
+        with zipfile.ZipFile(jars[0]) as jar:
+            manifest = jar.read("META-INF/MANIFEST.MF")
+        main = b"\n".join(takewhile(bool, manifest.splitlines()))
+        # A manifest continuation can split a UTF-8 character.
+        headers = main.replace(b"\n ", b"").decode("utf-8")
+    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise RuntimeError(f"Cannot read {jars[0].name} manifest") from exc
+
+    versions = re.findall(r"^Implementation-Version: (.*)$", headers, re.I | re.M)
+    if len(versions) != 1 or not versions[0].strip():
+        raise RuntimeError("Expected one non-blank Implementation-Version in "
+                           f"{jars[0].name} main manifest")
+    return versions[0]
+
+
+def run_hubble_only_checks(hubble_url, hubble_home):
     checks = []
     readiness = request("GET", f"{hubble_url}/about")
     if not is_hubble_readiness_response(readiness):
         raise RuntimeError(f"Unexpected Hubble /about response: {readiness}")
     checks.append({"name": "hubble-readiness", "status": "passed",
                    "detail": readiness})
+    if hubble_home is not None:
+        expected = packaged_hubble_version(hubble_home)
+        actual = readiness["data"]["version"]
+        if actual != expected:
+            raise RuntimeError(f"Hubble /about data.version {actual!r} does not match "
+                               f"packaged Implementation-Version {expected!r}")
+        checks.append({"name": "hubble-packaged-version", "status": "passed",
+                       "detail": expected})
     root = request("GET", f"{hubble_url}/")
     if '<div id="root"></div>' not in root:
         raise RuntimeError("Hubble root did not serve React root")
@@ -1003,7 +1035,7 @@ def main():
         else:
             wait_for_health(hubble_url, 10)
 
-        report["checks"].extend(run_hubble_only_checks(hubble_url))
+        report["checks"].extend(run_hubble_only_checks(hubble_url, hubble_home))
         report["checks"].extend(run_login_checks(hubble_url, args.username,
                                                  args.password))
         report["checks"].extend(run_server_login(server_url, args.username,
